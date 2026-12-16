@@ -1,0 +1,24 @@
+# Keeps the owner's (jewzaam) skills and the jewzaam-reviews plugin current. Scheduled daily (task JewzaamUpdate). Log: state\jewzaam-update.log
+# Skills: claude-skill-<name> repos are cloned/pulled into state\jewzaam-skills and copied to ~\.claude\skills\<name> (excluding .git).
+$ErrorActionPreference = 'Continue'
+$root = Split-Path $PSScriptRoot -Parent
+$src = Join-Path $root 'state\jewzaam-skills'; New-Item -ItemType Directory -Force $src | Out-Null
+$log = Join-Path $root 'state\jewzaam-update.log'
+$claude = 'C:\Users\thele\AppData\Local\Microsoft\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe'
+$skills = 'fix','why','dump','cited-research'
+function Log($m) { "{0} {1}" -f (Get-Date -Format s), $m | Add-Content $log -Encoding utf8 }
+foreach ($s in $skills) {
+  $d = Join-Path $src "claude-skill-$s"
+  if (Test-Path $d) { git -C $d pull --ff-only --quiet 2>&1 | Out-Null } else { git clone --quiet "git@github.com:jewzaam/claude-skill-$s.git" $d 2>&1 | Out-Null }
+  if (-not (Test-Path (Join-Path $d 'SKILL.md'))) { Log "skip $s (no SKILL.md)"; continue }
+  $dst = Join-Path 'C:\Users\thele\.claude\skills' $s
+  $new = (git -C $d rev-parse HEAD).Trim(); $mark = Join-Path $dst '.src-sha'
+  if ((Test-Path $mark) -and ((Get-Content $mark -Raw).Trim() -eq $new)) { continue }
+  New-Item -ItemType Directory -Force $dst | Out-Null
+  robocopy $d $dst /E /XD .git /NFL /NDL /NJH /NJS /NP | Out-Null
+  Set-Content $mark $new; Log "updated skill $s -> $($new.Substring(0,7))"
+}
+$env:ORCH_WORKER = '1'
+$o = & $claude plugin marketplace update jewzaam-reviews-marketplace 2>&1 | Out-String; Log ("marketplace: " + $o.Trim())
+$o = & $claude plugin update jewzaam-reviews@jewzaam-reviews-marketplace -y 2>&1 | Out-String; Log ("plugin: " + $o.Trim())
+& (Join-Path $PSScriptRoot "standards-drift.ps1")

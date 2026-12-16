@@ -1,0 +1,13 @@
+{
+  "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "retrieved": "2026-11-26",
+  "unit": "USD per million tokens",
+  "columns": ["input", "cache_write_5m", "cache_write_1h", "cache_read", "output"],
+  "models": {
+    "opus": [4, 5, 8, 0.2, 20],
+    "sonnet": [2, 2.5, 4, 0.1, 10],
+    "haiku": [0.1, 0.125, 0.2, 0.01, 0.5]
+  },
+  "haiku_over_100k_prompt": [0.5, 0.625, 1, 0.05, 2.5],
+  "note": "API list prices. Pro/Max is metered in usage limits, not USD: the figures are a yardstick for relative weight, not an invoice."
+}
