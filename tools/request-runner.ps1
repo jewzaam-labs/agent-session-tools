@@ -11,7 +11,8 @@ function Notify([string]$text, [switch]$Quiet) {
   try {
   $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
   $f = Join-Path $env:TEMP ("req-{0}.json" -f [guid]::NewGuid().ToString('N'))
-  @{ cwd = 'requests'; last_assistant_message = $text; target = $cfg.channelId; mention = $false }   # owner rule 2026-12-16: nothing @-mentions the owner (unread badge) | ConvertTo-Json | Set-Content $f -Encoding utf8
+  # owner rule 2026-12-16: nothing @-mentions the owner (unread badge)
+  @{ cwd = 'requests'; last_assistant_message = $text; target = $cfg.channelId; mention = $false } | ConvertTo-Json | Set-Content $f -Encoding utf8
   & 'C:\Program Files\nodejs\node.exe' 'C:\Users\thele\source\_claude\discord\notify.js' answer $f | Out-Null
   if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE): $($text.Substring(0, [Math]::Min(80, $text.Length)))" }
   } catch { Log "notify error: $($_.Exception.Message)" }
