@@ -64,7 +64,8 @@ try {
   $cli = Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object { $_.ExecutablePath -match 'Anthropic\.ClaudeCode' -and $_.CommandLine -notmatch '(^|\s)(-p|--print)(\s|$)' }
   if ($cli -and -not $IgnoreLiveCli) { exit 0 }
 
-  $st = if (Test-Path $stateFile) { Get-Content $stateFile -Raw | ConvertFrom-Json } else { [pscustomobject]@{ nextTry = '2000-01-01T00:00:00Z'; day = ''; count = 0; strikes = 0 } }
+  $st = [pscustomobject]@{ nextTry = '2000-01-01T00:00:00Z'; day = ''; count = 0; strikes = 0 }
+  if (Test-Path $stateFile) { try { $st = Get-Content $stateFile -Raw | ConvertFrom-Json; $null = [datetime]::Parse($st.nextTry) } catch { Log "watchdog-state.json unreadable ($($_.Exception.Message)), reset to the default state"; $st = [pscustomobject]@{ nextTry = '2000-01-01T00:00:00Z'; day = ''; count = 0; strikes = 0 } } }
   $today = (Get-Date).ToString('yyyy-MM-dd'); if ($st.day -ne $today) { $st.day = $today; $st.count = 0 }
   if ((Get-Date).ToUniversalTime() -lt [datetime]::Parse($st.nextTry).ToUniversalTime()) { exit 0 }
   if ($st.count -ge $MaxPerDay) {
@@ -101,5 +102,5 @@ try {
   if ($progressed -or $text -match 'hit your .*limit') { $st.strikes = 0 } else { $st.strikes++; Log "no progress (strike $($st.strikes))" }
   if ($st.strikes -ge 2) { New-Item (Join-Path $StateDir 'PAUSE') -ItemType File -Force | Out-Null; Log 'two no-progress resumes: PAUSE written, auto-resume stopped'; Notify 'Auto-resume stopped: two resumes in a row made no progress (PAUSE written). Delete state\PAUSE to allow it again.' }
   $st.nextTry = (Get-Date).ToUniversalTime().AddMinutes($back).ToString('o')
-  $st | ConvertTo-Json | Set-Content $stateFile
+  $st | ConvertTo-Json | Set-Content "$stateFile.tmp"; Move-Item "$stateFile.tmp" $stateFile -Force   # atomic: a crash mid-write must not leave a half file
 } catch { Log "ERROR $($_.Exception.Message)" } finally { if ($haveLock) { Remove-Item $lock -Force -ErrorAction SilentlyContinue } }

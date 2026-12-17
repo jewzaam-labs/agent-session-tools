@@ -27,9 +27,15 @@ function Finish($file, $req, [string]$status, [string]$result) {
 # due reminders (filed by remind.ps1): post to the thread if known, else the lobby
 $remDir = 'C:\Users\thele\source\_claude\state\reminders'
 if (Test-Path $remDir) { foreach ($rf in Get-ChildItem $remDir -Filter *.json) {
+  $rm = $null; $due = $null
+  try { $rm = Get-Content $rf.FullName -Raw -Encoding utf8 | ConvertFrom-Json; $due = [datetime]$rm.due; if (-not $rm.id -or -not $rm.note) { throw 'no id or note' } }
+  catch {   # a permanently bad file would be retried (and logged) every minute: park it, delivery failures below are the only retried case
+    $bad = Join-Path $remDir 'bad'; New-Item -ItemType Directory -Force $bad | Out-Null
+    try { Move-Item $rf.FullName (Join-Path $bad $rf.Name) -Force -ErrorAction Stop; Log "reminder $($rf.Name) is unreadable ($($_.Exception.Message)), moved to $bad" } catch { Log "reminder $($rf.Name) is unreadable and could not be moved: $($_.Exception.Message)" }
+    continue
+  }
+  if ($due -gt (Get-Date)) { continue }
   try {
-  $rm = Get-Content $rf.FullName -Raw -Encoding utf8 | ConvertFrom-Json
-  if ([datetime]$rm.due -gt (Get-Date)) { continue }
   $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
   $tgt = if ($rm.thread -match '^\d{17,20}$') { $rm.thread } else { $cfg.channelId }
   $f = Join-Path $env:TEMP ("rem-{0}.json" -f $rm.id)

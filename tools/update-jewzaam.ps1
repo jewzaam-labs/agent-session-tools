@@ -29,3 +29,4 @@ $env:ORCH_WORKER = '1'
 $o = & $claude plugin marketplace update jewzaam-reviews-marketplace 2>&1 | Out-String; Log ("marketplace$(if ($LASTEXITCODE -ne 0) { " FAILED (exit $LASTEXITCODE)" }): " + $o.Trim())
 $o = & $claude plugin update jewzaam-reviews@jewzaam-reviews-marketplace -y 2>&1 | Out-String; Log ("plugin$(if ($LASTEXITCODE -ne 0) { " FAILED (exit $LASTEXITCODE)" }): " + $o.Trim())
 & (Join-Path $PSScriptRoot "standards-drift.ps1")
+Log $(if ($LASTEXITCODE -eq 0) { 'standards-drift: ok' } else { "standards-drift FAILED (exit $LASTEXITCODE), see its stderr" })
