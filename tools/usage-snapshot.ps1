@@ -2,7 +2,13 @@
 $ErrorActionPreference = 'Continue'
 $dir = Join-Path $PSScriptRoot '..\state\usage'; New-Item -ItemType Directory -Force $dir | Out-Null
 $f = Join-Path $dir ((Get-Date -Format 'yyyyMMdd-HH') + '.txt')
-$p = Start-Process 'C:\Program Files\nodejs\node.exe' -ArgumentList (Join-Path $PSScriptRoot 'usage-tally.js'),'5' -WindowStyle Hidden -PassThru -RedirectStandardOutput $f
+$err = "$f.err"
+$p = Start-Process 'C:\Program Files\nodejs\node.exe' -ArgumentList (Join-Path $PSScriptRoot 'usage-tally.js'),'5' -WindowStyle Hidden -PassThru -RedirectStandardOutput $f -RedirectStandardError $err
 $null = $p.Handle
-if (-not $p.WaitForExit(240000)) { $p.Kill() }
-Get-ChildItem $dir -Filter *.txt | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-14) } | Remove-Item -ErrorAction SilentlyContinue
+$timedOut = -not $p.WaitForExit(240000); if ($timedOut) { $p.Kill() }
+# an empty hour must not read as zero usage: a failed or killed run says so in the snapshot, with node's stderr
+if ($timedOut -or $p.ExitCode -ne 0) {
+  $why = if ($timedOut) { 'timed out after 240 s, killed' } else { "exit $($p.ExitCode)" }
+  Add-Content $f ("USAGE SNAPSHOT FAILED ($why): " + (Get-Content $err -Raw -ErrorAction SilentlyContinue)) -Encoding utf8
+} elseif ((Test-Path $err) -and -not (Get-Item $err).Length) { Remove-Item $err -ErrorAction SilentlyContinue }
+Get-ChildItem $dir -Include *.txt,*.err -Recurse | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-14) } | Remove-Item -ErrorAction SilentlyContinue

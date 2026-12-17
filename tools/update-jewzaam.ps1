@@ -9,7 +9,8 @@ $skills = 'fix','why','dump','cited-research'
 function Log($m) { "{0} {1}" -f (Get-Date -Format s), $m | Add-Content $log -Encoding utf8 }
 foreach ($s in $skills) {
   $d = Join-Path $src "claude-skill-$s"
-  if (Test-Path $d) { git -C $d pull --ff-only --quiet 2>&1 | Out-Null } else { git clone --quiet "git@github.com:jewzaam/claude-skill-$s.git" $d 2>&1 | Out-Null }
+  $g = if (Test-Path $d) { git -C $d pull --ff-only --quiet 2>&1 | Out-String } else { git clone --quiet "git@github.com:jewzaam/claude-skill-$s.git" $d 2>&1 | Out-String }
+  if ($LASTEXITCODE -ne 0) { Log "git failed for $s (exit $LASTEXITCODE), skill may be out of date: $($g.Trim())" }
   if (-not (Test-Path (Join-Path $d 'SKILL.md'))) { Log "skip $s (no SKILL.md)"; continue }
   $dst = Join-Path 'C:\Users\thele\.claude\skills' $s
   $new = (git -C $d rev-parse HEAD).Trim(); $mark = Join-Path $dst '.src-sha'

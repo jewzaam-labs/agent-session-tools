@@ -18,6 +18,17 @@ $ErrorActionPreference = 'Stop'
 $claude = $ClaudePath
 $log = Join-Path $StateDir 'watchdog.log'
 function Log($m) { "$((Get-Date).ToString('s')) $m" | Add-Content $log }
+# Tells the owner in Discord (no @-mention, owner rule 2026-12-16) when the brake or the daily cap stops auto-resume; best effort, logged on failure.
+function Notify([string]$text) {
+  try {
+    $cfgf = Join-Path $SourceRoot '_claude\discord\config.json'; if (-not (Test-Path $cfgf)) { return }
+    $cfg = Get-Content $cfgf -Raw -Encoding utf8 | ConvertFrom-Json
+    $f = Join-Path $env:TEMP ("wd-{0}.json" -f [guid]::NewGuid().ToString('N'))
+    @{ cwd = 'watchdog'; last_assistant_message = $text; target = $cfg.channelId; mention = $false } | ConvertTo-Json | Set-Content $f -Encoding utf8
+    & 'C:\Program Files\nodejs\node.exe' (Join-Path $SourceRoot '_claude\discord\notify.js') answer $f | Out-Null
+    if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE)" }
+  } catch { Log "notify error: $($_.Exception.Message)" }
+}
 function Hash($f) { if (Test-Path $f) { (Get-FileHash $f -Algorithm SHA256).Hash } else { '' } }
 # git writes to stderr when the folder is not a repo; with $ErrorActionPreference='Stop' that would abort the script.
 function Head($d) { try { $r = & cmd.exe /c "git -C `"$d`" rev-parse HEAD 2>nul"; if ($LASTEXITCODE -eq 0) { "$r" } else { '' } } catch { '' } }
@@ -55,7 +66,12 @@ try {
   $st = if (Test-Path $stateFile) { Get-Content $stateFile -Raw | ConvertFrom-Json } else { [pscustomobject]@{ nextTry = '2000-01-01T00:00:00Z'; day = ''; count = 0; strikes = 0 } }
   $today = (Get-Date).ToString('yyyy-MM-dd'); if ($st.day -ne $today) { $st.day = $today; $st.count = 0 }
   if ((Get-Date).ToUniversalTime() -lt [datetime]::Parse($st.nextTry).ToUniversalTime()) { exit 0 }
-  if ($st.count -ge $MaxPerDay) { Log "daily cap $MaxPerDay reached, not resuming"; exit 0 }
+  if ($st.count -ge $MaxPerDay) {
+    Log "daily cap $MaxPerDay reached, not resuming"
+    $capMark = Join-Path $StateDir "cap-notified-$today"   # the tick runs every minute: tell the owner once a day
+    if (-not (Test-Path $capMark)) { Set-Content $capMark (Get-Date).ToString('o'); Notify "Auto-resume stopped: the daily cap of $MaxPerDay resumes is reached. It continues tomorrow, or resume the session yourself." }
+    exit 0
+  }
 
   $head0 = Head $dir; $feat0 = Hash (Join-Path $dir '.agent\features.json')
   Log "RESUME session=$($ls.session_id) idle=$([int]$idle)m status=$status project=$dir dry=$DryRun"
@@ -81,7 +97,7 @@ try {
   # no-progress brake: nothing changed in git or NEXT.md -> strike; two strikes -> PAUSE
   $progressed = ((Head $dir) -ne $head0) -or ((Hash (Join-Path $dir '.agent\features.json')) -ne $feat0)
   if ($progressed -or $text -match 'hit your .*limit') { $st.strikes = 0 } else { $st.strikes++; Log "no progress (strike $($st.strikes))" }
-  if ($st.strikes -ge 2) { New-Item (Join-Path $StateDir 'PAUSE') -ItemType File -Force | Out-Null; Log 'two no-progress resumes: PAUSE written, auto-resume stopped' }
+  if ($st.strikes -ge 2) { New-Item (Join-Path $StateDir 'PAUSE') -ItemType File -Force | Out-Null; Log 'two no-progress resumes: PAUSE written, auto-resume stopped'; Notify 'Auto-resume stopped: two resumes in a row made no progress (PAUSE written). Delete state\PAUSE to allow it again.' }
   $st.nextTry = (Get-Date).ToUniversalTime().AddMinutes($back).ToString('o')
   $st | ConvertTo-Json | Set-Content $stateFile
 } catch { Log "ERROR $($_.Exception.Message)" } finally { if ($haveLock) { Remove-Item $lock -Force -ErrorAction SilentlyContinue } }
