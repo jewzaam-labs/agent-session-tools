@@ -6,12 +6,12 @@ foreach ($d in 'new','doing','done','orchestrator') { New-Item -ItemType Directo
 $mutex = New-Object Threading.Mutex($false, 'Global\RequestRunner')
 if (-not $mutex.WaitOne(0)) { exit 0 }
 $logFile = Join-Path (Split-Path $root -Parent) 'request-runner.log'
-function Log([string]$m) { try { Add-Content $logFile ("{0} {1}" -f (Get-Date -Format s), $m) -Encoding utf8 } catch { } }
+function Log([string]$m) { try { Add-Content $logFile ("{0} {1}" -f (Get-Date -Format s), $m) -Encoding utf8 } catch { [Console]::Error.WriteLine("log write failed: $($_.Exception.Message): $m") } }   # the log itself is unwritable: stderr is all that is left
 function Notify([string]$text, [switch]$Quiet) {
   try {
   $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
   $f = Join-Path $env:TEMP ("req-{0}.json" -f [guid]::NewGuid().ToString('N'))
-  @{ cwd = 'requests'; last_assistant_message = $text; target = $cfg.channelId; mention = (-not $Quiet) } | ConvertTo-Json | Set-Content $f -Encoding utf8
+  @{ cwd = 'requests'; last_assistant_message = $text; target = $cfg.channelId; mention = $false }   # owner rule 2026-12-16: nothing @-mentions the owner (unread badge) | ConvertTo-Json | Set-Content $f -Encoding utf8
   & 'C:\Program Files\nodejs\node.exe' 'C:\Users\thele\source\_claude\discord\notify.js' answer $f | Out-Null
   if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE): $($text.Substring(0, [Math]::Min(80, $text.Length)))" }
   } catch { Log "notify error: $($_.Exception.Message)" }
@@ -42,7 +42,7 @@ $files = @(Get-ChildItem (Join-Path $root 'new') -Filter *.json | Sort-Object Na
 $restarts = @()
 foreach ($f in $files) {
   $req = $null
-  try { $req = Get-Content $f.FullName -Raw -Encoding utf8 | ConvertFrom-Json } catch { }
+  try { $req = Get-Content $f.FullName -Raw -Encoding utf8 | ConvertFrom-Json } catch { Log "request $($f.Name) is not valid JSON: $($_.Exception.Message)" }
   if (-not $req -or $req.v -ne 1 -or $req.type -cne 'orchestrator') {
     Finish $f ([pscustomobject]@{ file = $f.Name }) 'refused' 'malformed or unknown type (router restarts are not requests: commit to discord-router main)'; continue }
   if ($req.type -ceq 'orchestrator') {

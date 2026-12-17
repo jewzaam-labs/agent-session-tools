@@ -16,7 +16,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $claude = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe'
-foreach ($bad in '.claude\settings.json','.claude\settings.local.json','.mcp.json') { if (Test-Path (Join-Path $WorkDir $bad)) { Write-Error "refusing WorkDir with $bad (repo-level Claude config can run code; clone untrusted repos to C:\quarantine and strip it first)"; exit 5 } }
+# Any WorkDir: repo-level settings and MCP config run code. A WorkDir under C:\quarantine is an untrusted download, so the whole agent-config surface (supply-chain rule:
+# .claude, .claude.json, .mcp.json, CLAUDE.md, AGENTS.md, at any depth outside .git) must have been stripped before an agent reads it.
+$bad = @(Join-Path $WorkDir '.claude\settings.json'; Join-Path $WorkDir '.claude\settings.local.json'; Join-Path $WorkDir '.mcp.json')
+if ($WorkDir -match '^[A-Za-z]:[\\/]quarantine([\\/]|$)') { $bad = @(Get-ChildItem -LiteralPath $WorkDir -Recurse -Force -ErrorAction Stop | Where-Object { $_.FullName -notmatch '[\\/]\.git([\\/]|$)' -and $_.Name -in '.claude', '.claude.json', '.mcp.json', 'CLAUDE.md', 'AGENTS.md' } | ForEach-Object FullName) }
+foreach ($b in $bad) { if (Test-Path -LiteralPath $b) { [Console]::Error.WriteLine("refusing WorkDir with $b (repo-level Claude config can run code; clone untrusted repos to C:\quarantine and strip it first)"); exit 5 } }   # not Write-Error: under $ErrorActionPreference Stop it throws and the documented exit code 5 is lost
 New-Item -ItemType Directory -Force $ResultDir | Out-Null
 $out = Join-Path $ResultDir "$Name.json"; $err = Join-Path $ResultDir "$Name.err"; $meta = Join-Path $ResultDir "$Name.meta.json"
 

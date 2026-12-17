@@ -16,13 +16,16 @@ foreach ($s in $skills) {
   if ($have -ne $want) { Log "REFUSED ${s}: origin is '$have', expected '$want'; not installed"; continue }
   if (-not (Test-Path (Join-Path $d 'SKILL.md'))) { Log "skip $s (no SKILL.md)"; continue }
   $dst = Join-Path 'C:\Users\thele\.claude\skills' $s
-  $new = (git -C $d rev-parse HEAD).Trim(); $mark = Join-Path $dst '.src-sha'
+  $new = (git -C $d rev-parse HEAD 2>&1 | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $new -notmatch '^[0-9a-f]{40}$') { Log "cannot read the HEAD of ${s} (exit $LASTEXITCODE): $new"; continue }
+  $mark = Join-Path $dst '.src-sha'
   if ((Test-Path $mark) -and ((Get-Content $mark -Raw).Trim() -eq $new)) { continue }
   New-Item -ItemType Directory -Force $dst | Out-Null
   robocopy $d $dst /E /XD .git /NFL /NDL /NJH /NJS /NP | Out-Null
+  if ($LASTEXITCODE -ge 8) { Log "FAILED to copy skill ${s} (robocopy exit $LASTEXITCODE), not marked installed, retried next run"; continue }   # robocopy: 0-7 = copied or nothing to do, 8+ = failures
   Set-Content $mark $new; $subj = (git -C $d log -1 --format=%s).Trim(); Log "updated skill ${s} -> $($new.Substring(0,7)): $subj"   # the log names what was installed
 }
 $env:ORCH_WORKER = '1'
-$o = & $claude plugin marketplace update jewzaam-reviews-marketplace 2>&1 | Out-String; Log ("marketplace: " + $o.Trim())
-$o = & $claude plugin update jewzaam-reviews@jewzaam-reviews-marketplace -y 2>&1 | Out-String; Log ("plugin: " + $o.Trim())
+$o = & $claude plugin marketplace update jewzaam-reviews-marketplace 2>&1 | Out-String; Log ("marketplace$(if ($LASTEXITCODE -ne 0) { " FAILED (exit $LASTEXITCODE)" }): " + $o.Trim())
+$o = & $claude plugin update jewzaam-reviews@jewzaam-reviews-marketplace -y 2>&1 | Out-String; Log ("plugin$(if ($LASTEXITCODE -ne 0) { " FAILED (exit $LASTEXITCODE)" }): " + $o.Trim())
 & (Join-Path $PSScriptRoot "standards-drift.ps1")

@@ -4,7 +4,8 @@ param([Parameter(Mandatory)][ValidateSet('acquire','renew','release','status')][
 $f = Join-Path $PSScriptRoot '..\state\screenlock.json'
 $me = if ($env:CLAUDE_SESSION_ID) { $env:CLAUDE_SESSION_ID } else {   # owner = nearest claude.exe ancestor (stable across calls), else this process
   $p = $PID; $id = "pid$PID"; for ($i = 0; $i -lt 12 -and $p; $i++) { $w = Get-CimInstance Win32_Process -Filter "ProcessId=$p" -ErrorAction SilentlyContinue; if (-not $w) { break }; if ($w.Name -eq 'claude.exe') { $id = "claude$p"; break }; $p = $w.ParentProcessId }; $id }
-function Read-Lock { if (Test-Path $f) { try { Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json } catch { $null } } }
+# an unreadable lock file is not a free desktop: say so and stop
+function Read-Lock { if (Test-Path $f) { try { Get-Content $f -Raw -Encoding utf8 | ConvertFrom-Json } catch { Write-Error "screenlock.json unreadable, left as it is: $($_.Exception.Message)"; exit 3 } } }
 $cur = Read-Lock
 if ($cur -and [datetime]$cur.expires -lt (Get-Date)) { Remove-Item $f -ErrorAction SilentlyContinue; $cur = $null }   # expired lease
 switch ($Cmd) {

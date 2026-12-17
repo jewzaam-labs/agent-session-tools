@@ -16,5 +16,7 @@ $lf = Join-Path $root 'state\limit-until.txt'; if (Test-Path $lf) { $lines += "-
 $lines += "- Plan: Pro. The router's own chat sessions draw on the same quota, so this table is a lower bound on the consumption."
 $body = ($lines -join "`n")
 $f = Join-Path $env:TEMP "quota-report-$Card.md"; [IO.File]::WriteAllText($f, $body + "`n`n-- posted by thelenorith:dispatcher", (New-Object Text.UTF8Encoding $false))
-gh issue comment $Card -R thelenorith/work --body-file $f | Out-Null; Remove-Item $f
+$cout = gh issue comment $Card -R thelenorith/work --body-file $f 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { Write-Error "posting the quota report on card $Card failed (exit $LASTEXITCODE): $($cout.Trim())"; exit 1 }
+Remove-Item $f
 $body
