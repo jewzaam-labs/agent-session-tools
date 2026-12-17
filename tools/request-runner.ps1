@@ -5,11 +5,14 @@ $root = 'C:\Users\thele\source\_claude\state\requests'
 foreach ($d in 'new','doing','done','orchestrator') { New-Item -ItemType Directory -Force (Join-Path $root $d) | Out-Null }
 $mutex = New-Object Threading.Mutex($false, 'Global\RequestRunner')
 if (-not $mutex.WaitOne(0)) { exit 0 }
+$logFile = Join-Path (Split-Path $root -Parent) 'request-runner.log'
+function Log([string]$m) { try { Add-Content $logFile ("{0} {1}" -f (Get-Date -Format s), $m) -Encoding utf8 } catch { } }
 function Notify([string]$text, [switch]$Quiet) {
   $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
   $f = Join-Path $env:TEMP ("req-{0}.json" -f [guid]::NewGuid().ToString('N'))
   @{ cwd = 'requests'; last_assistant_message = $text; target = $cfg.channelId; mention = (-not $Quiet) } | ConvertTo-Json | Set-Content $f -Encoding utf8
   & 'C:\Program Files\nodejs\node.exe' 'C:\Users\thele\source\_claude\discord\notify.js' answer $f | Out-Null
+  if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE): $($text.Substring(0, [Math]::Min(80, $text.Length)))" }
 }
 function Finish($file, $req, [string]$status, [string]$result) {
   $req | Add-Member -NotePropertyName status -NotePropertyValue $status -Force
@@ -28,7 +31,8 @@ if (Test-Path $remDir) { foreach ($rf in Get-ChildItem $remDir -Filter *.json) {
   $f = Join-Path $env:TEMP ("rem-{0}.json" -f $rm.id)
   @{ cwd = 'reminder'; last_assistant_message = "Reminder: $($rm.note)"; target = $tgt } | ConvertTo-Json | Set-Content $f -Encoding utf8
   & 'C:\Program Files\nodejs\node.exe' 'C:\Users\thele\source\_claude\discord\notify.js' answer $f | Out-Null
-  Remove-Item $rf.FullName } }
+  # a reminder is removed only after a post succeeded (notify.js exits non-zero otherwise); a failed one stays and is tried again next minute
+  if ($LASTEXITCODE -eq 0) { Remove-Item $rf.FullName; Log "reminder $($rm.id) posted" } else { Log "reminder $($rm.id) NOT posted (notify exit $LASTEXITCODE), kept for retry" } } }
 Get-ChildItem (Join-Path $root 'done') -Filter *.json | Where-Object LastWriteTime -lt (Get-Date).AddDays(-14) | Remove-Item -ErrorAction SilentlyContinue
 $files = @(Get-ChildItem (Join-Path $root 'new') -Filter *.json | Sort-Object Name)
 $restarts = @()
