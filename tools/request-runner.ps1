@@ -8,11 +8,13 @@ if (-not $mutex.WaitOne(0)) { exit 0 }
 $logFile = Join-Path (Split-Path $root -Parent) 'request-runner.log'
 function Log([string]$m) { try { Add-Content $logFile ("{0} {1}" -f (Get-Date -Format s), $m) -Encoding utf8 } catch { } }
 function Notify([string]$text, [switch]$Quiet) {
+  try {
   $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
   $f = Join-Path $env:TEMP ("req-{0}.json" -f [guid]::NewGuid().ToString('N'))
   @{ cwd = 'requests'; last_assistant_message = $text; target = $cfg.channelId; mention = (-not $Quiet) } | ConvertTo-Json | Set-Content $f -Encoding utf8
   & 'C:\Program Files\nodejs\node.exe' 'C:\Users\thele\source\_claude\discord\notify.js' answer $f | Out-Null
   if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE): $($text.Substring(0, [Math]::Min(80, $text.Length)))" }
+  } catch { Log "notify error: $($_.Exception.Message)" }
 }
 function Finish($file, $req, [string]$status, [string]$result) {
   $req | Add-Member -NotePropertyName status -NotePropertyValue $status -Force
@@ -24,6 +26,7 @@ function Finish($file, $req, [string]$status, [string]$result) {
 # due reminders (filed by remind.ps1): post to the thread if known, else the lobby
 $remDir = 'C:\Users\thele\source\_claude\state\reminders'
 if (Test-Path $remDir) { foreach ($rf in Get-ChildItem $remDir -Filter *.json) {
+  try {
   $rm = Get-Content $rf.FullName -Raw -Encoding utf8 | ConvertFrom-Json
   if ([datetime]$rm.due -gt (Get-Date)) { continue }
   $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
@@ -32,7 +35,8 @@ if (Test-Path $remDir) { foreach ($rf in Get-ChildItem $remDir -Filter *.json) {
   @{ cwd = 'reminder'; last_assistant_message = "Reminder: $($rm.note)"; target = $tgt } | ConvertTo-Json | Set-Content $f -Encoding utf8
   & 'C:\Program Files\nodejs\node.exe' 'C:\Users\thele\source\_claude\discord\notify.js' answer $f | Out-Null
   # a reminder is removed only after a post succeeded (notify.js exits non-zero otherwise); a failed one stays and is tried again next minute
-  if ($LASTEXITCODE -eq 0) { Remove-Item $rf.FullName; Log "reminder $($rm.id) posted" } else { Log "reminder $($rm.id) NOT posted (notify exit $LASTEXITCODE), kept for retry" } } }
+  if ($LASTEXITCODE -eq 0) { Remove-Item $rf.FullName; Log "reminder $($rm.id) posted" } else { Log "reminder $($rm.id) NOT posted (notify exit $LASTEXITCODE), kept for retry" }
+  } catch { Log "reminder $($rf.Name) failed: $($_.Exception.Message), left in place" } } }
 Get-ChildItem (Join-Path $root 'done') -Filter *.json | Where-Object LastWriteTime -lt (Get-Date).AddDays(-14) | Remove-Item -ErrorAction SilentlyContinue
 $files = @(Get-ChildItem (Join-Path $root 'new') -Filter *.json | Sort-Object Name)
 $restarts = @()

@@ -21,13 +21,14 @@ function Log($m) { "$((Get-Date).ToString('s')) $m" | Add-Content $log }
 # Tells the owner in Discord (no @-mention, owner rule 2026-12-16) when the brake or the daily cap stops auto-resume; best effort, logged on failure.
 function Notify([string]$text) {
   try {
-    $cfgf = Join-Path $SourceRoot '_claude\discord\config.json'; if (-not (Test-Path $cfgf)) { return }
+    $cfgf = Join-Path $SourceRoot '_claude\discord\config.json'; if (-not (Test-Path $cfgf)) { Log "notify skipped: $cfgf is missing"; return $false }
     $cfg = Get-Content $cfgf -Raw -Encoding utf8 | ConvertFrom-Json
     $f = Join-Path $env:TEMP ("wd-{0}.json" -f [guid]::NewGuid().ToString('N'))
     @{ cwd = 'watchdog'; last_assistant_message = $text; target = $cfg.channelId; mention = $false } | ConvertTo-Json | Set-Content $f -Encoding utf8
     & 'C:\Program Files\nodejs\node.exe' (Join-Path $SourceRoot '_claude\discord\notify.js') answer $f | Out-Null
-    if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE)" }
-  } catch { Log "notify error: $($_.Exception.Message)" }
+    if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE)"; return $false }
+    return $true
+  } catch { Log "notify error: $($_.Exception.Message)"; return $false }
 }
 function Hash($f) { if (Test-Path $f) { (Get-FileHash $f -Algorithm SHA256).Hash } else { '' } }
 # git writes to stderr when the folder is not a repo; with $ErrorActionPreference='Stop' that would abort the script.
@@ -69,7 +70,8 @@ try {
   if ($st.count -ge $MaxPerDay) {
     Log "daily cap $MaxPerDay reached, not resuming"
     $capMark = Join-Path $StateDir "cap-notified-$today"   # the tick runs every minute: tell the owner once a day
-    if (-not (Test-Path $capMark)) { Set-Content $capMark (Get-Date).ToString('o'); Notify "Auto-resume stopped: the daily cap of $MaxPerDay resumes is reached. It continues tomorrow, or resume the session yourself." }
+    # marked only after the post went out: a failed one is retried by the next tick
+    if (-not (Test-Path $capMark)) { if (Notify "Auto-resume stopped: the daily cap of $MaxPerDay resumes is reached. It continues tomorrow, or resume the session yourself.") { Set-Content $capMark (Get-Date).ToString('o') } }
     exit 0
   }
 
