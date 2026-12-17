@@ -11,13 +11,16 @@ foreach ($s in $skills) {
   $d = Join-Path $src "claude-skill-$s"
   $g = if (Test-Path $d) { git -C $d pull --ff-only --quiet 2>&1 | Out-String } else { git clone --quiet "git@github.com:jewzaam/claude-skill-$s.git" $d 2>&1 | Out-String }
   if ($LASTEXITCODE -ne 0) { Log "git failed for $s (exit $LASTEXITCODE), skill may be out of date: $($g.Trim())" }
+  # Source check (supply chain): the checkout must come from exactly the owner's repo over SSH. Anything else (a changed remote) is not installed.
+  $want = "git@github.com:jewzaam/claude-skill-$s.git"; $have = (git -C $d remote get-url origin 2>$null)
+  if ($have -ne $want) { Log "REFUSED ${s}: origin is '$have', expected '$want'; not installed"; continue }
   if (-not (Test-Path (Join-Path $d 'SKILL.md'))) { Log "skip $s (no SKILL.md)"; continue }
   $dst = Join-Path 'C:\Users\thele\.claude\skills' $s
   $new = (git -C $d rev-parse HEAD).Trim(); $mark = Join-Path $dst '.src-sha'
   if ((Test-Path $mark) -and ((Get-Content $mark -Raw).Trim() -eq $new)) { continue }
   New-Item -ItemType Directory -Force $dst | Out-Null
   robocopy $d $dst /E /XD .git /NFL /NDL /NJH /NJS /NP | Out-Null
-  Set-Content $mark $new; Log "updated skill $s -> $($new.Substring(0,7))"
+  Set-Content $mark $new; $subj = (git -C $d log -1 --format=%s).Trim(); Log "updated skill ${s} -> $($new.Substring(0,7)): $subj"   # the log names what was installed
 }
 $env:ORCH_WORKER = '1'
 $o = & $claude plugin marketplace update jewzaam-reviews-marketplace 2>&1 | Out-String; Log ("marketplace: " + $o.Trim())
