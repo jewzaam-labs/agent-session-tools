@@ -15,4 +15,4 @@ switch ($Cmd) {
   'release' { $reg.Remove($Area); "released $Area" }
   'list'    { if (-not $reg.Count) { 'no claims' } else { $reg.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value.owner) | $($_.Value.note) | $($_.Value.t)" } } }
 }
-$reg | ConvertTo-Json -Depth 4 | Set-Content $f -Encoding utf8
+[IO.File]::WriteAllText($f, ($reg | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))   # BOM-less: other tools parse it

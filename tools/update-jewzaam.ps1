@@ -6,11 +6,21 @@ $src = Join-Path $root 'state\jewzaam-skills'; New-Item -ItemType Directory -For
 $log = Join-Path $root 'state\jewzaam-update.log'
 $claude = 'C:\Users\thele\AppData\Local\Microsoft\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe'
 $skills = 'fix','why','dump','cited-research'
-function Log($m) { "{0} {1}" -f (Get-Date -Format s), $m | Add-Content $log -Encoding utf8 }
+# Runs a child with a hard timeout (whole tree killed); returns Code (124 = timed out) and the combined output.
+function Invoke-Timed([string]$exe, [string[]]$a, [int]$sec) {
+  $o = [IO.Path]::GetTempFileName(); $e = [IO.Path]::GetTempFileName()
+  $p = Start-Process $exe -ArgumentList ($a | ForEach-Object { "`"$_`"" }) -WindowStyle Hidden -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+  $null = $p.Handle
+  $code = if ($p.WaitForExit($sec * 1000)) { $p.ExitCode } else { & taskkill.exe /PID $p.Id /T /F | Out-Null; 124 }
+  $text = "$(Get-Content $o -Raw -ErrorAction SilentlyContinue)$(Get-Content $e -Raw -ErrorAction SilentlyContinue)".Trim()
+  if ($code -eq 124) { $text = "timed out after $sec s, killed. $text" }
+  Remove-Item $o, $e -ErrorAction SilentlyContinue
+  [pscustomobject]@{ Code = $code; Text = $text }
+}function Log($m) { "{0} {1}" -f (Get-Date -Format s), $m | Add-Content $log -Encoding utf8 }
 foreach ($s in $skills) {
   $d = Join-Path $src "claude-skill-$s"
-  $g = if (Test-Path $d) { git -C $d pull --ff-only --quiet 2>&1 | Out-String } else { git clone --quiet "git@github.com:jewzaam/claude-skill-$s.git" $d 2>&1 | Out-String }
-  if ($LASTEXITCODE -ne 0) { Log "git failed for $s (exit $LASTEXITCODE), skill may be out of date: $($g.Trim())" }
+  $g = if (Test-Path $d) { Invoke-Timed 'git' @('-C', $d, 'pull', '--ff-only', '--quiet') 120 } else { Invoke-Timed 'git' @('clone', '--quiet', "git@github.com:jewzaam/claude-skill-$s.git", $d) 120 }
+  if ($g.Code -ne 0) { Log "git failed for $s (exit $($g.Code)), skill may be out of date: $($g.Text)" }
   # Source check (supply chain): the checkout must come from exactly the owner's repo over SSH. Anything else (a changed remote) is not installed.
   $want = "git@github.com:jewzaam/claude-skill-$s.git"; $have = (git -C $d remote get-url origin 2>$null)
   if ($have -ne $want) { Log "REFUSED ${s}: origin is '$have', expected '$want'; not installed"; continue }
@@ -26,7 +36,7 @@ foreach ($s in $skills) {
   Set-Content $mark $new; $subj = (git -C $d log -1 --format=%s).Trim(); Log "updated skill ${s} -> $($new.Substring(0,7)): $subj"   # the log names what was installed
 }
 $env:ORCH_WORKER = '1'
-$o = & $claude plugin marketplace update jewzaam-reviews-marketplace 2>&1 | Out-String; Log ("marketplace$(if ($LASTEXITCODE -ne 0) { " FAILED (exit $LASTEXITCODE)" }): " + $o.Trim())
-$o = & $claude plugin update jewzaam-reviews@jewzaam-reviews-marketplace -y 2>&1 | Out-String; Log ("plugin$(if ($LASTEXITCODE -ne 0) { " FAILED (exit $LASTEXITCODE)" }): " + $o.Trim())
+$o = Invoke-Timed $claude @('plugin', 'marketplace', 'update', 'jewzaam-reviews-marketplace') 180; Log ("marketplace$(if ($o.Code -ne 0) { " FAILED (exit $($o.Code))" }): " + $o.Text)
+$o = Invoke-Timed $claude @('plugin', 'update', 'jewzaam-reviews@jewzaam-reviews-marketplace', '-y') 180; Log ("plugin$(if ($o.Code -ne 0) { " FAILED (exit $($o.Code))" }): " + $o.Text)
 & (Join-Path $PSScriptRoot "standards-drift.ps1")
 Log $(if ($LASTEXITCODE -eq 0) { 'standards-drift: ok' } else { "standards-drift FAILED (exit $LASTEXITCODE), see its stderr" })

@@ -11,7 +11,7 @@ if ($cur -and [datetime]$cur.expires -lt (Get-Date)) { Remove-Item $f -ErrorActi
 switch ($Cmd) {
   'status'  { if ($cur) { "held by $($cur.owner): $($cur.note), until $($cur.expires)" } else { 'free' } }
   'release' { if ($cur -and $cur.owner -eq $me) { Remove-Item $f; 'released' } elseif ($cur) { "not yours: held by $($cur.owner)"; exit 2 } else { 'free' } }
-  'renew'   { if ($cur -and $cur.owner -eq $me) { $cur.expires = (Get-Date).AddMinutes($TtlMinutes).ToString('o'); $cur | ConvertTo-Json | Set-Content $f -Encoding utf8; 'renewed' } else { 'not held by you'; exit 2 } }
+  'renew'   { if ($cur -and $cur.owner -eq $me) { $cur.expires = (Get-Date).AddMinutes($TtlMinutes).ToString('o'); [IO.File]::WriteAllText($f, ($cur | ConvertTo-Json), (New-Object Text.UTF8Encoding $false)); 'renewed' } else { 'not held by you'; exit 2 } }
   'acquire' {
     if ($cur -and $cur.owner -ne $me) { "HELD by $($cur.owner): $($cur.note), until $($cur.expires)"; exit 2 }
     $body = @{ owner = $me; note = $Note; expires = (Get-Date).AddMinutes($TtlMinutes).ToString('o') } | ConvertTo-Json
