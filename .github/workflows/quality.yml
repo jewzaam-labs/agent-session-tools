@@ -22,8 +22,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: PowerShell scripts parse
-        shell: pwsh
+      - name: Quality gate
+        run: make check POWERSHELL=pwsh
+  # check parses with pwsh 7 above; the scripts run under Windows PowerShell 5.1, so parse them with it too (no make: not guaranteed on the image).
+  parse-5-1:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Parse under Windows PowerShell 5.1
+        shell: powershell
         run: ./tests/parse.ps1
-      - name: JavaScript tests
-        run: node --test tools/

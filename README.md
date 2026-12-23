@@ -16,6 +16,7 @@ This is an **initial import** of the scripts that run today from `C:\Users\thele
 | `watchdog.ps1` | Resumes a session killed by a limit or reboot |
 | `quota-report.ps1`, `usage-snapshot.ps1`, `usage-tally.js` (+ test), `usage-prices.json` | Usage and cost reporting |
 | `update-jewzaam.ps1` | Daily update of the jewzaam skills and the review plugin (task `JewzaamUpdate`) |
+| `standards-drift.ps1` | Lists repos whose last standards review predates the current standards (called by `update-jewzaam.ps1`) |
 
 ## Known coupling to remove before cutover
 
@@ -25,4 +26,4 @@ This is an **initial import** of the scripts that run today from `C:\Users\thele
 
 ## Quality gate
 
-`make check` (parse all PowerShell, `node --test tools/`). CI runs the same. PRs need the `automated-review` check and a code-owner approval.
+`make check` (`test-parse`: parse all PowerShell; `test-unit`: `node --test tools/`). CI runs `make check` with pwsh 7 and parses again under Windows PowerShell 5.1. PRs need the `automated-review` check and a code-owner approval.
