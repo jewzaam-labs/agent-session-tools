@@ -57,6 +57,6 @@ if (-not $p.WaitForExit($TimeoutMin * 60000)) {
 }
 $reset = if ($text -match 'resets ([^"\r\n]+)') { $Matches[1].Trim() } else { $null }
 [pscustomobject]@{ name = $Name; status = $status; model = $Model; sessionId = $SessionId; started = $started.ToString('o'); seconds = [int]((Get-Date) - $started).TotalSeconds; limitResets = $reset } |
-  ConvertTo-Json | Set-Content $meta -Encoding utf8
+  ConvertTo-Json | ForEach-Object { [IO.File]::WriteAllText($meta, $_, (New-Object Text.UTF8Encoding $false)) }
 Write-Output "$Name $status (session $SessionId)"
 exit $code

@@ -17,23 +17,35 @@ param(
 $ErrorActionPreference = 'Stop'
 $claude = $ClaudePath
 $log = Join-Path $StateDir 'watchdog.log'
-function Log($m) { "$((Get-Date).ToString('s')) $m" | Add-Content $log }
+function Log($m) {
+  if (-not (Test-Path $StateDir)) { if ($DryRun) { Write-Host "[DRYRUN] $m"; return }; New-Item -ItemType Directory -Force $StateDir | Out-Null }   # a dry run must not create the folder
+  "$((Get-Date).ToString('s')) $m" | Add-Content $log
+}
+function Write-Json($path, $obj, [int]$depth = 2) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth $depth), (New-Object Text.UTF8Encoding $false)) }   # BOM-less: node JSON.parse rejects a BOM
+# node notify.js under a 60 s timeout (whole tree killed); returns $null on success, else the failure text (exit code + node's stderr).
+function Invoke-NotifyJs([string]$payload) {
+  $o = "$payload.out"; $e = "$payload.err"
+  $p = Start-Process 'C:\Program Files\nodejs\node.exe' -ArgumentList "`"$(Join-Path $SourceRoot '_claude\discord\notify.js')`"", 'answer', "`"$payload`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+  $null = $p.Handle
+  $why = if (-not $p.WaitForExit(60000)) { & taskkill.exe /PID $p.Id /T /F | Out-Null; 'timed out after 60 s, killed' } elseif ($p.ExitCode -ne 0) { "exit $($p.ExitCode): " + "$(Get-Content $e -Raw -ErrorAction SilentlyContinue)".Trim() } else { $null }
+  Remove-Item $o, $e -ErrorAction SilentlyContinue
+  $why
+}
 # Tells the owner in Discord (no @-mention, owner rule 2026-12-16) when the brake or the daily cap stops auto-resume; best effort, logged on failure.
 function Notify([string]$text) {
   try {
     $cfgf = Join-Path $SourceRoot '_claude\discord\config.json'; if (-not (Test-Path $cfgf)) { Log "notify skipped: $cfgf is missing"; return $false }
     $cfg = Get-Content $cfgf -Raw -Encoding utf8 | ConvertFrom-Json
     $f = Join-Path $env:TEMP ("wd-{0}.json" -f [guid]::NewGuid().ToString('N'))
-    @{ cwd = 'watchdog'; last_assistant_message = $text; target = $cfg.channelId; mention = $false } | ConvertTo-Json | Set-Content $f -Encoding utf8
-    & 'C:\Program Files\nodejs\node.exe' (Join-Path $SourceRoot '_claude\discord\notify.js') answer $f | Out-Null
-    if ($LASTEXITCODE -ne 0) { Log "notify failed (exit $LASTEXITCODE)"; return $false }
+    Write-Json $f @{ cwd = 'watchdog'; last_assistant_message = $text; target = $cfg.channelId; mention = $false } 
+    $why = Invoke-NotifyJs $f
+    if ($why) { Log "notify failed ($why)"; return $false }
     return $true
   } catch { Log "notify error: $($_.Exception.Message)"; return $false }
 }
 function Hash($f) { if (Test-Path $f) { (Get-FileHash $f -Algorithm SHA256).Hash } else { '' } }
 # git writes to stderr when the folder is not a repo; with $ErrorActionPreference='Stop' that would abort the script.
 function Head($d) { try { $r = & cmd.exe /c "git -C `"$d`" rev-parse HEAD 2>nul"; if ($LASTEXITCODE -eq 0) { "$r" } else { '' } } catch { '' } }
-if (-not (Test-Path $StateDir)) { New-Item -ItemType Directory -Force $StateDir | Out-Null }
 $stateFile = Join-Path $StateDir 'watchdog-state.json'; $lock = Join-Path $StateDir 'watchdog.lock'; $haveLock = $false
 try {
   if (Test-Path (Join-Path $StateDir 'PAUSE')) { exit 0 }   # user kill switch (also written by the strike brake)
@@ -72,7 +84,7 @@ try {
     Log "daily cap $MaxPerDay reached, not resuming"
     $capMark = Join-Path $StateDir "cap-notified-$today"   # the tick runs every minute: tell the owner once a day
     # marked only after the post went out: a failed one is retried by the next tick
-    if (-not (Test-Path $capMark)) { if (Notify "Auto-resume stopped: the daily cap of $MaxPerDay resumes is reached. It continues tomorrow, or resume the session yourself.") { Set-Content $capMark (Get-Date).ToString('o') } }
+    if (-not (Test-Path $capMark)) { if ($DryRun) { Log '[DRYRUN] would notify that the daily cap is reached' } elseif (Notify "Auto-resume stopped: the daily cap of $MaxPerDay resumes is reached. It continues tomorrow, or resume the session yourself.") { Set-Content $capMark (Get-Date).ToString('o') } }
     exit 0
   }
 
@@ -102,5 +114,5 @@ try {
   if ($progressed -or $text -match 'hit your .*limit') { $st.strikes = 0 } else { $st.strikes++; Log "no progress (strike $($st.strikes))" }
   if ($st.strikes -ge 2) { New-Item (Join-Path $StateDir 'PAUSE') -ItemType File -Force | Out-Null; Log 'two no-progress resumes: PAUSE written, auto-resume stopped'; Notify 'Auto-resume stopped: two resumes in a row made no progress (PAUSE written). Delete state\PAUSE to allow it again.' }
   $st.nextTry = (Get-Date).ToUniversalTime().AddMinutes($back).ToString('o')
-  $st | ConvertTo-Json | Set-Content "$stateFile.tmp"; Move-Item "$stateFile.tmp" $stateFile -Force   # atomic: a crash mid-write must not leave a half file
-} catch { Log "ERROR $($_.Exception.Message)" } finally { if ($haveLock) { Remove-Item $lock -Force -ErrorAction SilentlyContinue } }
+  Write-Json "$stateFile.tmp" $st; Move-Item "$stateFile.tmp" $stateFile -Force   # atomic: a crash mid-write must not leave a half file
+} catch { Log "ERROR $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim()))" } finally { if ($haveLock) { Remove-Item $lock -Force -ErrorAction SilentlyContinue } }
