@@ -1,8 +1,15 @@
-.PHONY: check help
+.PHONY: check test-parse test-unit help
 .DEFAULT_GOAL := check
 
-check:  ## Parse every PowerShell script, run the JavaScript tests
-	powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests/parse.ps1
+# PowerShell used to parse the scripts: Windows PowerShell 5.1 locally, CI overrides it with pwsh (make POWERSHELL=pwsh).
+POWERSHELL ?= powershell
+
+check: test-parse test-unit  ## Run the full quality gate
+
+test-parse:  ## Parse every PowerShell script
+	$(POWERSHELL) -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests/parse.ps1
+
+test-unit:  ## Run the JavaScript tests
 	node --test tools/
 
 help:  ## Show targets
