@@ -24,15 +24,18 @@ function cost(model, u) {
   const p = price(model, inp + cc + cr);
   return p ? (inp * p[0] + c5 * p[1] + c1h * p[2] + cr * p[3] + out * p[4]) / 1e6 : 0;
 }
+// Unreadable dirs/files are counted and reported, never silently dropped: a partial read must not look like low usage.
+let skipped = 0, firstSkip = null;
+const skip = (p, e) => { skipped++; if (!firstSkip) firstSkip = p + ': ' + e.message; };
 function walk(dir, out) {
-  let es; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  let es; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { skip(dir, e); return out; }
   for (const e of es) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p, out); else if (e.name.endsWith('.jsonl')) out.push(p); }
   return out;
 }
-const files = walk(ROOT, []).filter((f) => { try { return fs.statSync(f).mtimeMs >= cutoff; } catch { return false; } });
+const files = walk(ROOT, []).filter((f) => { try { return fs.statSync(f).mtimeMs >= cutoff; } catch (e) { skip(f, e); return false; } });
 const models = {}, sessions = [], hourly = {};
 for (const f of files) {
-  let text; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+  let text; try { text = fs.readFileSync(f, 'utf8'); } catch (e) { skip(f, e); continue; }
   const lines = text.split('\n'); let meta = null;
   try { const first = JSON.parse(lines[0]); meta = first.cwd || first.entrypoint || null; } catch { /* no meta */ }
   const byId = new Map(); let n = 0; // streamed responses repeat one message id: keep the line with the most output tokens (final usage)
@@ -66,3 +69,4 @@ for (const s of sessions.sort((x, y) => y.usd - x.usd).slice(0, 8)) console.log(
 const ms = [...new Set(Object.values(sessions).flatMap((s) => Object.keys(s.models)))];
 console.log('\n(3) HOURLY (UTC): messages per model and est. USD\nhour | ' + ms.join(' | ') + ' | est. USD');
 for (const [hr, h] of Object.entries(hourly).sort()) console.log([hr].concat(ms.map((m) => h[m] || 0), [usd(h.usd)]).join(' | '));
+if (skipped) console.error('WARNING: skipped ' + skipped + ' unreadable paths, usage is under-reported. First: ' + firstSkip);

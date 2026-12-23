@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 
 function run(lines) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'));
@@ -25,4 +25,9 @@ test('prices opus, sonnet and haiku per million tokens; a streamed duplicate cou
   assert.match(out, /claude-sonnet-5-5 \| 1 \|[^\n]*\$14\.60/);
   assert.match(out, /claude-haiku-5-5 \| 1 \|[^\n]*\$0\.00/);
   assert.match(out, /TOTAL est\. USD \$43\.80/);
+});
+test('an unreadable projects root is reported on stderr, not read as zero usage', () => {
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'usage-tally.js'), '5'], { env: { ...process.env, USAGE_ROOT: path.join(os.tmpdir(), 'usage-missing-' + process.pid) }, encoding: 'utf8' });
+  assert.strictEqual(r.status, 0);
+  assert.match(r.stderr, /WARNING: skipped 1 unreadable paths/);
 });
