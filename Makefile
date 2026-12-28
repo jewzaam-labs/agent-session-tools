@@ -10,7 +10,7 @@ test-parse:  ## Parse every PowerShell script
 	$(POWERSHELL) -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests/parse.ps1
 
 test-unit:  ## Run the JavaScript tests
-	node --test tools/
+	node --test tools/*.test.js
 
 help:  ## Show targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST)
