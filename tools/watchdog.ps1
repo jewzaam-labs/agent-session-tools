@@ -8,7 +8,7 @@ A resume that hits the limit again costs ~nothing: back off 30 min. A resume tha
 -DryRun logs the decision only. -StateDir/-Model/-Session* exist for tests.
 #>
 param(
-  [string]$StateDir = 'C:\Users\thele\source\_claude\state', [string]$SourceRoot = 'C:\Users\thele\source',
+  [string]$SourceRoot = $(if ($env:AGENT_SOURCE_ROOT) { $env:AGENT_SOURCE_ROOT } else { Join-Path $env:USERPROFILE 'source' }), [string]$StateDir = (Join-Path $SourceRoot '_claude\state'),
   [int]$StaleMin = 20, [int]$BackoffLimitMin = 30, [int]$BackoffOkMin = 10, [int]$TimeoutMin = 45, [int]$MaxPerDay = 3,
   [string]$Model = 'sonnet', [string]$ProjectsDir = (Join-Path $env:USERPROFILE '.claude\projects'), [switch]$DryRun,
   [switch]$IgnoreLiveCli,   # tests only: skip the "interactive session is alive" check

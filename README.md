@@ -1,8 +1,8 @@
 # agent-session-tools
 
-Small command-line helpers the owner's Claude sessions call: the work registry, orchestrator requests, reminders, the screen lock, headless workers, the watchdog and usage/quota reporting.
+Small command-line helpers that Claude Code sessions call: the work registry, orchestrator requests, reminders, the screen lock, headless workers, the watchdog and usage/quota reporting.
 
-This is an **initial import** of the scripts that run today from `C:\Users\thele\source\_claude\tools`. Nothing runs from this repo yet; sessions and scheduled tasks still call the old location. Cutover is a separate change.
+This is an **initial import** of the scripts that run today from `<source root>\_claude\tools`. Nothing runs from this repo yet; sessions and scheduled tasks still call the old location. Cutover is a separate change.
 
 ## Contents (`tools/`)
 
@@ -21,9 +21,9 @@ This is an **initial import** of the scripts that run today from `C:\Users\thele
 ## Known coupling to remove before cutover
 
 - Scripts derive their root from the old `_claude` layout and keep state in `<root>\state\` (git-ignored).
-- Absolute paths under `C:\Users\thele\source` appear in places.
+- The source root defaults to `$env:USERPROFILE\source`; set `AGENT_SOURCE_ROOT` to override. Scripts still expect `<source root>\_claude\discord` and `\state`.
 - `remind.ps1` posts through the old Discord notifier; it should use the hub.
 
 ## Quality gate
 
-`make check` (`test-parse`: parse all PowerShell; `test-unit`: `node --test tools/`). CI runs `make check` with pwsh 7 and parses again under Windows PowerShell 5.1. PRs need the `automated-review` check and a code-owner approval.
+`make check` (`test-parse`: parse all PowerShell; `test-unit`: `node --test tools/`). CI runs `make check` with pwsh 7 and parses again under Windows PowerShell 5.1. PRs need a code-owner approval.

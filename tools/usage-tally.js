@@ -5,7 +5,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const ROOT = process.env.USAGE_ROOT || 'C:/Users/thele/.claude/projects';
+const ROOT = process.env.USAGE_ROOT || require('path').join(require('os').homedir(), '.claude', 'projects');
 const HOURS = Number(process.argv[2]) || 5;
 const now = Date.now(), cutoff = now - HOURS * 3600e3;
 const P = JSON.parse(fs.readFileSync(path.join(__dirname, 'usage-prices.json'), 'utf8').replace(/^﻿/, '')); // prices live in data: update the JSON, not the code

@@ -2,7 +2,8 @@
 # Type: orchestrator (queued, user pinged). After submitting, END YOUR TURN (a waiting turn keeps the router busy).
 # Router restarts are NOT requests: commit to discord-router main and RouterAutoRestart deploys it (tests, idle gate, Discord result).
 param([Parameter(Mandatory)][ValidateSet('submit','list')][string]$Cmd, [string]$Type = 'orchestrator', [string]$Reason = '')
-$root = 'C:\Users\thele\source\_claude\state\requests'
+$srcRoot = if ($env:AGENT_SOURCE_ROOT) { $env:AGENT_SOURCE_ROOT } else { Join-Path $env:USERPROFILE 'source' }
+$root = Join-Path $srcRoot '_claude\state\requests'
 foreach ($d in 'new','doing','done','orchestrator') { New-Item -ItemType Directory -Force (Join-Path $root $d) | Out-Null }
 if ($Cmd -eq 'list') { Get-ChildItem $root -Recurse -Filter *.json | Select-Object @{n='where';e={$_.Directory.Name}}, Name; exit 0 }
 if ($Type -ceq 'restart-router') { Write-Error 'restart-router is not a request type any more. Router restarts have one path: commit to discord-router main; RouterAutoRestart tests, restarts (idle-gated) and posts the result. For a restart without a code change push an empty commit.'; exit 2 }
