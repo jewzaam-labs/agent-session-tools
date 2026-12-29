@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Continue'
 $root = Split-Path $PSScriptRoot -Parent
 $src = Join-Path $root 'state\jewzaam-skills'; New-Item -ItemType Directory -Force $src | Out-Null
 $log = Join-Path $root 'state\jewzaam-update.log'
-$claude = 'C:\Users\thele\AppData\Local\Microsoft\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe'
+$claude = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\claude.exe'
 $skills = 'fix','why','dump','cited-research'
 # Runs a child with a hard timeout (whole tree killed); returns Code (124 = timed out) and the combined output.
 function Invoke-Timed([string]$exe, [string[]]$a, [int]$sec) {
@@ -25,7 +25,7 @@ foreach ($s in $skills) {
   $want = "git@github.com:jewzaam/claude-skill-$s.git"; $have = (git -C $d remote get-url origin 2>$null)
   if ($have -ne $want) { Log "REFUSED ${s}: origin is '$have', expected '$want'; not installed"; continue }
   if (-not (Test-Path (Join-Path $d 'SKILL.md'))) { Log "skip $s (no SKILL.md)"; continue }
-  $dst = Join-Path 'C:\Users\thele\.claude\skills' $s
+  $dst = Join-Path (Join-Path $env:USERPROFILE '.claude\skills') $s
   $new = (git -C $d rev-parse HEAD 2>&1 | Out-String).Trim()
   if ($LASTEXITCODE -ne 0 -or $new -notmatch '^[0-9a-f]{40}$') { Log "cannot read the HEAD of ${s} (exit $LASTEXITCODE): $new"; continue }
   $mark = Join-Path $dst '.src-sha'

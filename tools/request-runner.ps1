@@ -1,7 +1,9 @@
 # Runs every minute (scheduled task RequestRunner, currently disabled). Orchestrator requests and reminders only; router restarts moved to RouterAutoRestart.
 # Closed whitelist; request fields are data and never executed.
 $ErrorActionPreference = 'Continue'
-$root = 'C:\Users\thele\source\_claude\state\requests'
+$srcRoot = if ($env:AGENT_SOURCE_ROOT) { $env:AGENT_SOURCE_ROOT } else { Join-Path $env:USERPROFILE 'source' }
+$root = Join-Path $srcRoot '_claude\state\requests'
+$discordDir = Join-Path $srcRoot '_claude\discord'
 foreach ($d in 'new','doing','done','orchestrator') { New-Item -ItemType Directory -Force (Join-Path $root $d) | Out-Null }
 $mutex = New-Object Threading.Mutex($false, 'Global\RequestRunner')
 if (-not $mutex.WaitOne(0)) { exit 0 }
@@ -11,7 +13,7 @@ function Write-Json($path, $obj, [int]$depth = 2) { [IO.File]::WriteAllText($pat
 # node notify.js under a 60 s timeout (whole tree killed); returns $null on success, else the failure text (exit code + node's stderr).
 function Invoke-NotifyJs([string]$payload) {
   $o = "$payload.out"; $e = "$payload.err"
-  $p = Start-Process 'C:\Program Files\nodejs\node.exe' -ArgumentList '"C:\Users\thele\source\_claude\discord\notify.js"', 'answer', "`"$payload`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+  $p = Start-Process 'C:\Program Files\nodejs\node.exe' -ArgumentList "`"$(Join-Path $discordDir 'notify.js')`"", 'answer', "`"$payload`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
   $null = $p.Handle
   $why = if (-not $p.WaitForExit(60000)) { & taskkill.exe /PID $p.Id /T /F | Out-Null; 'timed out after 60 s, killed' } elseif ($p.ExitCode -ne 0) { "exit $($p.ExitCode): " + "$(Get-Content $e -Raw -ErrorAction SilentlyContinue)".Trim() } else { $null }
   Remove-Item $o, $e -ErrorAction SilentlyContinue
@@ -19,7 +21,7 @@ function Invoke-NotifyJs([string]$payload) {
 }
 function Notify([string]$text, [switch]$Quiet) {
   try {
-  $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
+  $cfg = Get-Content (Join-Path $discordDir 'config.json') -Raw -Encoding utf8 | ConvertFrom-Json
   $f = Join-Path $env:TEMP ("req-{0}.json" -f [guid]::NewGuid().ToString('N'))
   # owner rule 2026-12-16: nothing @-mentions the owner (unread badge)
   Write-Json $f @{ cwd = 'requests'; last_assistant_message = $text; target = $cfg.channelId; mention = $false }
@@ -35,7 +37,7 @@ function Finish($file, $req, [string]$status, [string]$result) {
   Remove-Item $file.FullName -ErrorAction SilentlyContinue
 }
 # due reminders (filed by remind.ps1): post to the thread if known, else the lobby
-$remDir = 'C:\Users\thele\source\_claude\state\reminders'
+$remDir = Join-Path $srcRoot '_claude\state\reminders'
 if (Test-Path $remDir) { foreach ($rf in Get-ChildItem $remDir -Filter *.json) {
   $rm = $null; $due = $null
   try { $rm = Get-Content $rf.FullName -Raw -Encoding utf8 | ConvertFrom-Json; $due = [datetime]$rm.due; if ("$($rm.id)" -notmatch '^[0-9a-f]{8}$' -or -not $rm.note) { throw 'no valid id (8 hex digits) or note' } }   # the id becomes part of a temp file name
@@ -46,7 +48,7 @@ if (Test-Path $remDir) { foreach ($rf in Get-ChildItem $remDir -Filter *.json) {
   }
   if ($due -gt (Get-Date)) { continue }
   try {
-  $cfg = Get-Content 'C:\Users\thele\source\_claude\discord\config.json' -Raw -Encoding utf8 | ConvertFrom-Json
+  $cfg = Get-Content (Join-Path $discordDir 'config.json') -Raw -Encoding utf8 | ConvertFrom-Json
   $tgt = if ($rm.thread -match '^\d{17,20}$') { $rm.thread } else { $cfg.channelId }
   $f = Join-Path $env:TEMP ("rem-{0}.json" -f $rm.id)
   Write-Json $f @{ cwd = 'reminder'; last_assistant_message = "Reminder: $($rm.note)"; target = $tgt }
