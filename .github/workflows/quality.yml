@@ -5,6 +5,7 @@ on:
     branches: [main]
   merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
 
 concurrency:
@@ -16,6 +17,7 @@ permissions:
 
 jobs:
   quality:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,6 +28,7 @@ jobs:
         run: make check POWERSHELL=pwsh
   # check parses with pwsh 7 above; the scripts run under Windows PowerShell 5.1, so parse them with it too (no make: not guaranteed on the image).
   parse-5-1:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
